@@ -32,6 +32,10 @@
 })();
 </script>
 <title>Vokabeltrainer</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Vokabeln">
 <style>
   /* Liquid-glass look in neutral tones: white and grey (light), dark greys (dark).
      The theme comes from data-theme on the html element, set by the script in the head. */
@@ -243,7 +247,18 @@
   details[open] > summary::after { transform:rotate(45deg); }
   .hint { margin:0 0 10px; font-size:.88rem; color:var(--muted); }
   code { font-size:.85em; padding:1px 6px; border-radius:6px; background:var(--ctl); }
-  #importMsg { font-size:.92rem; }
+  #importMsg, #dataMsg { font-size:.92rem; }
+  .actions.left { justify-content:flex-start; }
+  .btn[disabled] { opacity:.4; cursor:default; }
+  .btn.icon { padding:11px 14px; }
+  .btn.icon svg { width:18px; height:18px; }
+  .btn.danger { color:var(--bad); }
+  .feedback .near { color:var(--star); }
+  #progressWrap .due { margin-left:6px; }
+  #customList ul { list-style:none; margin:10px 0 0; padding:0; }
+  #customList li { display:flex; justify-content:space-between; align-items:center; gap:10px;
+                   padding:6px 0; border-bottom:1px solid var(--line); font-size:.9rem; }
+  #customList li .btn { padding:6px 12px; font-size:.82rem; }
 
   /* accessibility settings */
   @media (prefers-reduced-transparency: reduce) {
@@ -299,12 +314,15 @@
     <div id="quiz">
       <div class="card-head"><span class="prompt-label" id="promptLabel"></span><span id="deckInfo"></span></div>
       <div class="prompt" id="prompt"></div>
-      <input type="text" id="answer" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Antwort eingeben" aria-label="Antwort">
+      <input type="text" id="answer" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Antwort eingeben" aria-label="Antwort">
       <div class="actions">
         <button class="btn primary" id="check">Prüfen <kbd>↵</kbd></button>
         <button class="btn" id="next">Weiter <kbd>→</kbd></button>
         <button class="btn override" id="correct" hidden>✓ Als richtig werten <kbd>Alt+R</kbd></button>
         <button class="btn hard-toggle" id="hardBtn" title="Als schwer markieren">★ Schwer <kbd>Alt+S</kbd></button>
+        <button class="btn icon" id="speakBtn" title="Vorlesen (Alt+A)" aria-label="Vorlesen" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>
+        </button>
         <button class="btn quiet" id="finish">Beenden <kbd>Alt+B</kbd></button>
       </div>
       <div class="feedback" id="feedback" aria-live="polite"></div>
@@ -320,28 +338,49 @@
       <div id="wrongWrap"></div>
       <div class="actions">
         <button class="btn primary" id="again">Neu starten</button>
-        <button class="btn" id="resume">Weiter üben</button>
+        <button class="btn" id="redoWrong" hidden>Fehler üben</button>
+        <button class="btn" id="resume">Zurück</button>
       </div>
     </div>
   </section>
 
   <details id="progressBox" class="glass panel">
     <summary>Fortschritt je Abschnitt</summary>
+    <p class="hint">„kann“ = öfter richtig als falsch. „fällig“ = heute wieder dran (Wiederholung nach 1, 3, 7, 14, 30, 60 Tagen).</p>
     <div id="progressWrap"></div>
   </details>
 
   <details class="glass panel">
     <summary>Vokabeln einfügen</summary>
-    <p class="hint">Eine Vokabel pro Zeile: <code>deutsch;fremdsprache;info</code>. Die Info ist freiwillig.</p>
+    <p class="hint">Eine Vokabel pro Zeile: <code>deutsch;fremdsprache;info</code>. Die Info ist freiwillig. Aus Excel oder Numbers kopierte Spalten (Tabulator) gehen auch.</p>
     <input type="text" id="newDeckName" placeholder="Deckname mit Fach und Unit, z. B. Spanisch U3 Bloque A" aria-label="Deckname">
     <textarea id="importArea" placeholder="der Hund;el perro;mask." aria-label="Vokabeln"></textarea>
     <div class="actions"><button class="btn primary" id="importBtn">Importieren</button></div>
     <div class="feedback" id="importMsg"></div>
   </details>
+
+  <details id="dataBox" class="glass panel">
+    <summary>Daten und Sicherung</summary>
+    <p class="hint">Fortschritt und eigene Decks liegen nur in diesem Browser. Mit einer Sicherung kommen sie auf ein anderes Gerät.</p>
+    <div class="actions left">
+      <button class="btn" id="exportBtn">Sicherung herunterladen</button>
+      <label class="btn" for="importFile">Sicherung laden</label>
+      <input type="file" id="importFile" class="sr" accept="application/json,.json">
+      <button class="btn danger" id="resetDeck">Fortschritt dieses Decks löschen</button>
+    </div>
+    <div id="customList"></div>
+    <div class="feedback" id="dataMsg"></div>
+  </details>
 </main>
 
 <script src="decks.js"></script>
 <script>
+// ---------- storage ----------
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+};
+
 // Deck = { fach, unit, added: "YYYY-MM-DD", gesamt?, words: [...] }. Plain arrays (old or
 // pasted decks) get fach/unit from the name, e.g. "Spanisch U3 Bloque A" -> Spanisch / U3.
 function withMeta(name, d) {
@@ -357,35 +396,69 @@ function withMeta(name, d) {
   return o;
 }
 const DECKS = {};
-for (const [name, d] of Object.entries(Object.assign({}, window.VT_DECKS || {}, JSON.parse(localStorage.getItem("vt_custom") || "{}"))))
-  DECKS[name] = withMeta(name, d);
-const PROG = JSON.parse(localStorage.getItem("vt_progress") || "{}");
+function loadDecks() {
+  for (const k of Object.keys(DECKS)) delete DECKS[k];
+  for (const [name, d] of Object.entries(Object.assign({}, window.VT_DECKS || {}, store.get("vt_custom", {}))))
+    DECKS[name] = withMeta(name, d);
+}
+loadDecks();
+
+let PROG = store.get("vt_progress", {});
+const SET = Object.assign({ deck: "", dir: "de2fs", fuzzy: true, hardOnly: false }, store.get("vt_settings", {}));
+const save = () => store.set("vt_progress", PROG);
+const saveSettings = () => store.set("vt_settings", SET);
+
 const $ = id => document.getElementById(id);
-let cur = null, answered = false, lastWasHit = false, session = { ok: 0, bad: 0 };
-let curPool = [], seen = new Set(), wrongMap = {};
-
-const save = () => localStorage.setItem("vt_progress", JSON.stringify(PROG));
 const keyOf = w => w.de + "::" + w.fs;
-const prog = w => PROG[deckName() + "|" + keyOf(w)] || (PROG[deckName() + "|" + keyOf(w)] = { hard: false, ok: 0, bad: 0 });
-const deckName = () => $("deckSel").value;
-const deck = () => (DECKS[deckName()] || {}).words || [];
-const norm = s => s.trim().toLowerCase().replace(/\.+$/, "");
+const itemKey = it => it.deck + "|" + keyOf(it.w);
+const peek = it => PROG[itemKey(it)];
+const P = it => PROG[itemKey(it)] || (PROG[itemKey(it)] = { hard: false, ok: 0, bad: 0 });
+const norm = s => s.trim().toLowerCase().replace(/[.!?¡¿]+/g, "").replace(/\s{2,}/g, " ").trim();
 const loose = s => s.replace(/\b(to|the)\b/g, " ").replace(/\s{2,}/g, " ").trim();
-const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const stripAcc = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "");
-const dir = () => $("dirSel").value === "mix" ? (Math.random() < .5 ? "de2fs" : "fs2de") : $("dirSel").value;
-
-function seenInPool() {
-  const pkeys = new Set(curPool.map(keyOf));
-  return { n: [...seen].filter(k => pkeys.has(k)).length, total: pkeys.size };
-}
-
-function statText() {
-  const left = seenInPool().total - seenInPool().n;
-  return `${session.ok} richtig · ${session.bad} falsch · ${left} übrig`;
-}
-
+const known = p => !!p && p.ok >= 1 && p.ok > p.bad;
 const fmtDate = s => s ? s.split("-").reverse().join(".") : "";
+
+// ---------- spaced repetition (Leitner boxes) ----------
+// box 0 = new or last answer wrong; a right answer on a due word moves it one box up.
+const INTERVAL = [0, 1, 3, 7, 14, 30, 60]; // days until the word is due again
+const pad = n => String(n).padStart(2, "0");
+const dayStr = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+const today = () => dayStr(new Date());
+const addDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return dayStr(d); };
+
+function grade(it, ok) {
+  const p = P(it), t = today();
+  p.last = t;
+  if (ok) {
+    p.ok++;
+    if (!p.due || p.due <= t) { p.box = Math.min((p.box || 0) + 1, INTERVAL.length - 1); p.due = addDays(INTERVAL[p.box]); }
+  } else {
+    p.bad++; p.box = 0; p.due = t;
+  }
+}
+
+// Practised and due today. Old entries without a date count as due when not known yet.
+function isDue(it) {
+  const p = peek(it);
+  if (!p || p.ok + p.bad === 0) return false;
+  return p.due ? p.due <= today() : !known(p);
+}
+
+// ---------- decks: real ones and the two review lists across all decks ----------
+function allItems() {
+  return Object.keys(DECKS).flatMap(deck => DECKS[deck].words.map(w => ({ deck, w })));
+}
+function uniqueWords(items) {
+  const seen = new Set();
+  return items.filter(it => { const k = keyOf(it.w); return seen.has(k) ? false : (seen.add(k), true); });
+}
+const VIRTUAL = {
+  "@due": { label: "Fällig zur Wiederholung", items: () => uniqueWords(allItems().filter(isDue)) },
+  "@hard": { label: "Alle schweren ★", items: () => uniqueWords(allItems().filter(it => (peek(it) || {}).hard)) },
+};
+const deckName = () => $("deckSel").value;
 
 // Order: subject A-Z, then units by newest `added` first (no unit last),
 // inside a unit the "gesamt" deck first, then book order as in decks.js.
@@ -419,6 +492,7 @@ function deckGroups() {
 
 // "Englisch — K6 Text 1: Schools" -> "Text 1: Schools" (subject and unit are in the group label)
 function shortName(n) {
+  if (VIRTUAL[n]) return VIRTUAL[n].label;
   const d = DECKS[n];
   let s = n;
   for (const p of [d.fach, d.unit])
@@ -431,14 +505,15 @@ function shortName(n) {
 function renderProgress() {
   const rows = deckGroups().flatMap(g => [`<tr class="grp"><th colspan="3">${esc(g.label)}</th></tr>`, ...g.names.map(d => {
     const words = DECKS[d].words;
-    let can = 0;
+    let can = 0, due = 0;
     for (const w of words) {
-      const p = PROG[d + "|" + keyOf(w)];
-      if (p && p.ok > p.bad && p.ok >= 1) can++;
+      const it = { deck: d, w };
+      if (known(peek(it))) can++;
+      if (isDue(it)) due++;
     }
     const pct = words.length ? Math.round(100 * can / words.length) : 0;
     return `<tr${d === deckName() ? ' class="cur"' : ""} data-deck="${esc(d)}">`
-      + `<td class="name">${esc(shortName(d))}</td>`
+      + `<td class="name">${esc(shortName(d))}${due ? ` <span class="pill due">${due} fällig</span>` : ""}</td>`
       + `<td><div class="pbar"><div style="width:${pct}%"></div></div></td>`
       + `<td class="num">${can}/${words.length}</td></tr>`;
   })]);
@@ -446,53 +521,163 @@ function renderProgress() {
 }
 
 function refreshDecks(sel) {
-  $("deckSel").innerHTML = deckGroups().map(g => `<optgroup label="${esc(g.label)}">`
-    + g.names.map(n => `<option value="${esc(n)}"${n === sel ? " selected" : ""}>${esc(shortName(n))}</option>`).join("")
-    + `</optgroup>`).join("");
-  $("deckCount").textContent = Object.keys(DECKS).length + " Decks";
+  sel = sel || deckName() || SET.deck;
+  const virt = Object.entries(VIRTUAL).map(([k, v]) => `<option value="${k}">${esc(v.label)} (${v.items().length})</option>`).join("");
+  $("deckSel").innerHTML = `<optgroup label="Wiederholen">${virt}</optgroup>`
+    + deckGroups().map(g => `<optgroup label="${esc(g.label)}">`
+      + g.names.map(n => `<option value="${esc(n)}">${esc(shortName(n))}</option>`).join("")
+      + `</optgroup>`).join("");
+  const valid = sel && (DECKS[sel] || VIRTUAL[sel]);
+  if (valid) $("deckSel").value = sel;
+  else { const first = deckGroups()[0]; if (first) $("deckSel").value = first.names[0]; }
+  $("resetDeck").disabled = !!VIRTUAL[deckName()];
+  refreshCounts();
+  renderCustomList();
 }
 
-function pick() {
-  const words = deck();
-  if (!words.length) { cur = null; return; }
-  let pool = words;
-  if ($("hardOnly").checked) {
-    const hard = words.filter(w => prog(w).hard);
-    if (hard.length) pool = hard;
+// counts in the header and in the two review entries of the deck list
+function refreshCounts() {
+  for (const [k, v] of Object.entries(VIRTUAL)) {
+    const o = $("deckSel").querySelector(`option[value="${k}"]`);
+    if (o) o.textContent = `${v.label} (${v.items().length})`;
   }
-  curPool = pool;
-  const weighted = pool.flatMap(w => Array(prog(w).hard ? 3 : 1).fill(w));
-  cur = weighted[Math.floor(Math.random() * weighted.length)];
-  cur.dir = dir();
+  $("deckCount").textContent = Object.keys(DECKS).length + " Decks · " + VIRTUAL["@due"].items().length + " fällig";
+}
+
+// ---------- session: every word once in random order, wrong words come back ----------
+let S = null, cur = null, answered = false, lastWasHit = false, before = null, endTimer = 0;
+
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+function poolFor(name) {
+  if (VIRTUAL[name]) return VIRTUAL[name].items();
+  let items = uniqueWords(((DECKS[name] || {}).words || []).map(w => ({ deck: name, w })));
+  if (SET.hardOnly) {
+    const hard = items.filter(it => (peek(it) || {}).hard);
+    if (hard.length) items = hard;
+  }
+  return items;
+}
+
+function startSession(items) {
+  clearTimeout(endTimer);
+  const queue = shuffle(items.slice());
+  // hard words come a second time, in the back half of the round
+  if (items.length > 3)
+    for (const it of items) if ((peek(it) || {}).hard) {
+      const at = Math.floor(queue.length / 2 + Math.random() * (queue.length / 2 + 1));
+      queue.splice(at, 0, it);
+    }
+  S = { pool: items, queue, done: new Set(), ok: 0, bad: 0, wrong: {} };
+  cur = null;
+  advance();
+}
+const newSession = () => startSession(poolFor(deckName()));
+
+function advance() {
+  clearTimeout(endTimer);
+  if (!S.queue.length) {
+    if (S.pool.length && (S.ok || S.bad)) return showResults();
+    cur = null; return show();
+  }
+  // avoid the same word twice in a row when there is something else
+  if (cur && S.queue.length > 1 && itemKey(S.queue[0]) === itemKey(cur)) S.queue.push(S.queue.shift());
+  const it = S.queue.shift();
+  const d = SET.dir === "mix" ? (Math.random() < .5 ? "de2fs" : "fs2de") : SET.dir;
+  cur = { deck: it.deck, w: it.w, dir: d, back: null };
+  show();
+}
+
+function skip() {
+  if (!cur) return advance();
+  if (!answered) S.queue.push({ deck: cur.deck, w: cur.w });
+  advance();
 }
 
 // Restart a CSS animation: drop the trigger, force a reflow, set it again.
 function replay(set) { set(false); void document.body.offsetWidth; set(true); }
 function flash(kind) { replay(on => { document.body.dataset.flash = on ? kind : ""; }); }
 
+const LANGS = [["englisch", "en-GB", "Englisch"], ["spanisch", "es-ES", "Spanisch"], ["franz", "fr-FR", "Französisch"],
+               ["italienisch", "it-IT", "Italienisch"], ["latein", "", "Latein"], ["niederl", "nl-NL", "Niederländisch"]];
+function langOf(deck) {
+  const f = ((DECKS[deck] || {}).fach || "").toLowerCase();
+  const l = LANGS.find(([k]) => f.includes(k));
+  return l ? { code: l[1], name: l[2] } : { code: "", name: "Fremdsprache" };
+}
+
+function statText() {
+  if (!S) return "";
+  return `${S.ok} richtig · ${S.bad} falsch · ${S.pool.length - S.done.size} übrig`;
+}
+
+function updateStats() {
+  const total = S ? S.pool.length : 0, n = S ? S.done.size : 0;
+  const hard = S ? S.pool.filter(it => (peek(it) || {}).hard).length : 0;
+  $("deckInfo").textContent = total ? `${n}/${total} gelernt · ${hard} schwer` : "";
+  $("sessBar").style.width = (total ? 100 * n / total : 0) + "%";
+  $("statLine").textContent = statText();
+}
+
+function emptyText() {
+  const n = deckName();
+  if (n === "@due") return "Heute ist nichts fällig. Stark!";
+  if (n === "@hard") return "Noch keine Vokabel als schwer markiert.";
+  return "Dieses Deck ist leer. Füge unten Vokabeln ein.";
+}
+
 function show() {
   $("results").hidden = true; $("quiz").hidden = false;
+  answered = false; lastWasHit = false;
+  $("correct").hidden = true;
+  $("answer").value = ""; $("feedback").textContent = ""; $("info").textContent = "";
   if (!cur) {
-    $("prompt").textContent = "Dieses Deck ist leer. Füge unten Vokabeln ein.";
-    $("deckInfo").textContent = ""; $("sessBar").style.width = "0%";
+    $("prompt").textContent = emptyText();
+    $("promptLabel").textContent = "";
+    $("speakBtn").hidden = true;
+    $("hardBtn").classList.remove("on");
+    updateStats();
     return;
   }
   replay(on => $("prompt").classList.toggle("enter", on));
-  answered = false; lastWasHit = false;
-  seen.add(keyOf(cur));
-  $("correct").hidden = true;
-  $("promptLabel").textContent = cur.dir === "de2fs" ? "Deutsch" : "Fremdsprache";
-  $("prompt").textContent = cur.dir === "de2fs" ? cur.de : cur.fs;
-  $("answer").value = ""; $("feedback").textContent = ""; $("info").textContent = "";
-  $("hardBtn").classList.toggle("on", prog(cur).hard);
-  const sp = seenInPool();
-  $("deckInfo").textContent = `Vokabel ${sp.n}/${sp.total} · ${deck().filter(w => prog(w).hard).length} schwer`;
-  $("sessBar").style.width = (sp.total ? 100 * sp.n / sp.total : 0) + "%";
+  const lang = langOf(cur.deck);
+  const from = VIRTUAL[deckName()] ? " · " + shortName(cur.deck) : "";
+  $("promptLabel").textContent = (cur.dir === "de2fs" ? "Deutsch → " + lang.name : lang.name + " → Deutsch") + from;
+  $("prompt").textContent = cur.dir === "de2fs" ? cur.w.de : cur.w.fs;
+  $("hardBtn").classList.toggle("on", !!(peek(cur) || {}).hard);
+  updateSpeak();
+  updateStats();
   if ($("progressBox").open) renderProgress();
-  $("statLine").textContent = statText();
   $("answer").focus();
 }
 
+// ---------- read aloud ----------
+const canSpeak = "speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined";
+function updateSpeak() {
+  const code = cur && langOf(cur.deck).code;
+  $("speakBtn").hidden = !canSpeak || !code;
+  // before the answer, reading the foreign word aloud would give it away
+  $("speakBtn").disabled = !!cur && cur.dir === "de2fs" && !answered;
+}
+function speak() {
+  if (!cur || $("speakBtn").hidden || $("speakBtn").disabled) return;
+  const code = langOf(cur.deck).code;
+  const text = cur.w.fs.split(/\s\/\s|;/)[0]
+    .replace(/\([^)]*\)/g, " ").replace(/\bsth\./g, "something").replace(/\bsb\./g, "somebody")
+    .replace(/\//g, ", ").replace(/\s{2,}/g, " ").trim();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = code;
+  const voices = speechSynthesis.getVoices();
+  u.voice = voices.find(v => v.lang.replace("_", "-") === code) || voices.find(v => v.lang.startsWith(code.slice(0, 2))) || null;
+  u.rate = .92;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(u);
+}
+
+// ---------- checking answers ----------
 function expandAlt(s) {
   const m = s.match(/(\S+)\/(\S+)/);
   if (!m) return [s.trim()];
@@ -505,14 +690,15 @@ function expandAlt(s) {
 }
 
 const ABBR = [
-  [/\bsth\./g, "something"], [/\bsb\./g, "somebody"],
-  [/\bjdn\./g, "jemand"], [/\bjdm\./g, "jemandem"], [/\bjd\./g, "jemand"],
+  [/\bsth\./g, "something"], [/\bsb\./g, "somebody"], [/\bsb's\b/g, "somebody's"],
+  [/\bjdn\./g, "jemanden"], [/\bjdm\./g, "jemandem"], [/\bjds\./g, "jemandes"], [/\bjd\./g, "jemand"],
   [/\betw\./g, "etwas"],
 ];
 
 function variants(s) {
   const out = new Set();
-  for (const v of expandAlt(s)) {
+  // the written form itself ("be first/last in rank") counts as well
+  for (const v of new Set([s.trim(), ...expandAlt(s)])) {
     const forms = new Set([v]);
     for (const f of [...forms]) {
       forms.add(f.replace(/\s*\([^)]*\)/g, "").replace(/\s{2,}/g, " ").trim());
@@ -525,18 +711,28 @@ function variants(s) {
       for (const [re, full] of ABBR) g = g.replace(re, full);
       if (g !== f) forms.add(g);
     }
+    // "jdn./etw." style abbreviations may also simply be left out
+    for (const f of [...forms]) {
+      const g = f.replace(/\b(sth|sb|jdn|jdm|jds|jd|etw)\.(?=\s|$)/g, "").replace(/\bsb's\b/g, "").replace(/\s{2,}/g, " ").trim();
+      if (g && g !== f) forms.add(g);
+    }
     for (const f of forms) if (f) out.add(f);
   }
   return [...out];
 }
 
 function acceptedForms() {
-  const raw = cur.dir === "de2fs" ? cur.fs : cur.de;
-  return raw.split(/\s\/\s|;/).flatMap(variants);
-}
-
-function accepted() {
-  return acceptedForms().map(norm);
+  const raw = cur.dir === "de2fs" ? cur.w.fs : cur.w.de;
+  // "Ausbeuterbetrieb, Sweatshop": each comma part on the German side counts on its own
+  const parts = raw.split(/\s\/\s|;/);
+  // (only plain lists of one- or two-word synonyms, not "wagen, etw. zu sagen")
+  if (cur.dir === "fs2de")
+    for (const p of [...parts]) {
+      const bits = p.split(/,\s*/);
+      if (bits.length > 1 && bits.every(b => b && b.split(/\s+/).length <= 2 && !/[()]|\b(zu|etw|jdn?|jdm|jds|dass|die|der|das)\b/.test(b)))
+        parts.push(...bits);
+    }
+  return [...new Set(parts.flatMap(variants))];
 }
 
 function lev(a, b) {
@@ -565,114 +761,234 @@ function diffNote(guessN, solN) {
   return parts.join(" · ");
 }
 
-function showResults() {
-  $("quiz").hidden = true;
-  $("results").hidden = false;
-  const wrongs = Object.values(wrongMap);
-  $("scoreLine").textContent = `${session.ok} richtig · ${session.bad} falsch`;
-  $("wrongWrap").innerHTML = wrongs.length
-    ? `<table><tr><th>Deutsch</th><th>Fremdsprache</th><th>×</th></tr>` +
-      wrongs.map(w => `<tr><td>${esc(w.de)}</td><td>${esc(w.fs)}${w.info ? ` <span class="pill">${esc(w.info)}</span>` : ""}</td><td class="n">${w.n}</td></tr>`).join("") + `</table>`
-    : `<p style="color:var(--ok)">Alles richtig — stark!</p>`;
-  $("statLine").textContent = statText();
-}
-
 function check() {
   if (!cur || answered) return;
-  const fuzzy = $("fuzzy").checked;
+  const fuzzy = SET.fuzzy;
   const g = norm($("answer").value);
-  const acc = accepted();
+  const forms = acceptedForms();
+  const acc = forms.map(norm);
   const eq = (a, b) => fuzzy ? stripAcc(a) === stripAcc(b) : a === b;
-  const strictHit = acc.some(a => eq(a, g));
-  const looseHit = !strictHit && acc.some(a => eq(loose(a), loose(g)));
+  const strictHit = !!g && acc.some(a => eq(a, g));
+  const looseHit = !!g && !strictHit && acc.some(a => eq(loose(a), loose(g)));
   const hit = strictHit || looseHit;
   answered = true; lastWasHit = hit;
+  before = JSON.stringify(peek(cur) || null);
+  grade(cur, hit);
   flash(hit ? "ok" : "bad");
-  const sol = cur.dir === "de2fs" ? cur.fs : cur.de;
+  const sol = cur.dir === "de2fs" ? cur.w.fs : cur.w.de;
+  const k = itemKey(cur);
   if (hit) {
-    session.ok++; prog(cur).ok++;
+    S.ok++; S.done.add(k);
     $("feedback").className = "feedback ok";
-    $("feedback").textContent = strictHit ? "✓ Richtig!" : `✓ Richtig — genau: ${sol}`;
+    $("feedback").textContent = strictHit ? "✓ Richtig!" : `✓ Richtig, genau: ${sol}`;
   } else {
-    session.bad++; prog(cur).bad++;
-    const k = keyOf(cur);
-    const w = wrongMap[k] || (wrongMap[k] = { de: cur.de, fs: cur.fs, info: cur.info, n: 0 });
+    S.bad++;
+    const w = S.wrong[k] || (S.wrong[k] = { deck: cur.deck, w: cur.w, n: 0 });
     w.n++;
-    const forms = acceptedForms();
-    const best = forms.reduce((b, f) => lev(norm(f), g) < lev(norm(b), g) ? f : b, forms[0]);
-    const dn = diffNote(g, norm(best));
+    // the word comes back after three others
+    cur.back = { deck: cur.deck, w: cur.w };
+    S.queue.splice(Math.min(3, S.queue.length), 0, cur.back);
+    const best = g ? forms.reduce((b, f) => lev(norm(f), g) < lev(norm(b), g) ? f : b, forms[0]) : forms[0];
+    const dist = g ? lev(stripAcc(norm(best)), stripAcc(g)) : 99;
+    const near = dist === 1 && g.length >= 4;
+    const dn = g ? diffNote(g, norm(best)) : "";
     $("feedback").className = "feedback bad";
-    $("feedback").innerHTML = `✗ ${esc(sol)}` + (dn ? `<small>${esc(dn)}</small>` : "");
-    $("correct").hidden = false;
+    $("feedback").innerHTML = `✗ ${esc(sol)}`
+      + (near ? `<small class="near">Fast richtig, nur ein Buchstabe anders.</small>` : "")
+      + (dn ? `<small>${esc(dn)}</small>` : "");
+    $("correct").hidden = !g;
   }
-  if (cur.info) $("info").textContent = cur.info;
-  $("statLine").textContent = statText();
+  if (cur.w.info) $("info").textContent = cur.w.info;
   save();
-  const sp = seenInPool();
-  if (sp.total && sp.n >= sp.total) setTimeout(() => { if (answered) showResults(); }, 900);
+  updateSpeak();
+  updateStats();
+  refreshCounts();
+  if (!S.queue.length) endTimer = setTimeout(() => { if (answered) showResults(); }, 1100);
   if ($("progressBox").open) renderProgress();
 }
 
 function markCorrect() {
   if (!cur || !answered || lastWasHit) return;
-  session.bad--; session.ok++;
-  prog(cur).bad = Math.max(0, prog(cur).bad - 1); prog(cur).ok++;
+  const k = itemKey(cur);
+  const old = JSON.parse(before);
+  if (old) PROG[k] = old; else delete PROG[k];
+  grade(cur, true);
+  S.bad--; S.ok++; S.done.add(k);
+  if (S.wrong[k] && --S.wrong[k].n <= 0) delete S.wrong[k];
+  const i = S.queue.indexOf(cur.back);
+  if (i >= 0) S.queue.splice(i, 1);
   lastWasHit = true;
   flash("ok");
-  delete wrongMap[keyOf(cur)];
   $("feedback").className = "feedback ok";
   $("feedback").textContent = "✓ Richtig (nachträglich gewertet)";
-  $("statLine").textContent = statText();
   $("correct").hidden = true;
   save();
+  updateStats();
+  refreshCounts();
+  if (!S.queue.length) endTimer = setTimeout(() => { if (answered) showResults(); }, 1100);
   if ($("progressBox").open) renderProgress();
 }
 
+function showResults() {
+  clearTimeout(endTimer);
+  $("quiz").hidden = true;
+  $("results").hidden = false;
+  const wrongs = Object.values(S.wrong);
+  $("scoreLine").textContent = `${S.ok} richtig · ${S.bad} falsch`;
+  $("wrongWrap").innerHTML = wrongs.length
+    ? `<table><tr><th>Deutsch</th><th>Fremdsprache</th><th>×</th></tr>` +
+      wrongs.map(x => `<tr><td>${esc(x.w.de)}</td><td>${esc(x.w.fs)}${x.w.info ? ` <span class="pill">${esc(x.w.info)}</span>` : ""}</td><td class="n">${x.n}</td></tr>`).join("") + `</table>`
+    : `<p>Alles richtig. Stark!</p>`;
+  $("redoWrong").hidden = !wrongs.length;
+  $("resume").hidden = !S.queue.length;
+  refreshDecks(deckName());
+  $("again").focus();
+}
+
+function toggleHard() {
+  if (!cur) return;
+  const p = P(cur);
+  p.hard = !p.hard;
+  save();
+  $("hardBtn").classList.toggle("on", p.hard);
+  updateStats();
+  refreshCounts();
+  $("answer").focus();
+}
+
+// ---------- events ----------
 $("check").onclick = check;
 $("correct").onclick = markCorrect;
-$("finish").onclick = showResults;
-$("again").onclick = () => { session = { ok: 0, bad: 0 }; seen = new Set(); wrongMap = {}; pick(); show(); };
-$("resume").onclick = () => { seen = new Set(); pick(); show(); };
+$("finish").onclick = () => { if (S && (S.ok || S.bad)) showResults(); };
+$("next").onclick = skip;
+$("hardBtn").onclick = toggleHard;
+$("speakBtn").onclick = speak;
+$("again").onclick = newSession;
+$("redoWrong").onclick = () => startSession(Object.values(S.wrong).map(x => ({ deck: x.deck, w: x.w })));
+$("resume").onclick = () => { $("results").hidden = true; $("quiz").hidden = false; advance(); };
 $("answer").addEventListener("keydown", e => {
-  if (e.key === "Enter") answered ? (pick(), show()) : check();
-  else if ((e.key === " " || e.key === "ArrowRight") && answered) { e.preventDefault(); pick(); show(); }
+  if (e.isComposing) return;
+  if (e.key === "Enter") { e.preventDefault(); answered ? advance() : check(); }
+  else if ((e.key === " " || e.key === "ArrowRight") && answered) { e.preventDefault(); advance(); }
 });
+// Alt shortcuts by physical key: on a Mac, Alt+S types "ß", so e.key would not match.
 document.addEventListener("keydown", e => {
-  if (!e.altKey) return;
-  const k = e.key.toLowerCase();
-  if (k === "r") { e.preventDefault(); markCorrect(); }
-  else if (k === "s") { e.preventDefault(); $("hardBtn").click(); }
-  else if (k === "n") { e.preventDefault(); pick(); show(); }
-  else if (k === "b" && !$("quiz").hidden) { e.preventDefault(); showResults(); }
+  if (!e.altKey || e.ctrlKey || e.metaKey) return;
+  const act = { KeyR: markCorrect, KeyS: toggleHard, KeyN: skip, KeyA: speak,
+                KeyB: () => { if (!$("quiz").hidden) $("finish").click(); } }[e.code];
+  if (act) { e.preventDefault(); act(); }
 });
-$("next").onclick = () => { pick(); show(); };
 $("progressBox").addEventListener("toggle", () => { if ($("progressBox").open) renderProgress(); });
 $("progressWrap").addEventListener("click", e => {
   const tr = e.target.closest("tr[data-deck]");
   if (!tr) return;
   $("deckSel").value = tr.dataset.deck;
   $("deckSel").onchange();
+  window.scrollTo({ top: 0, behavior: "smooth" });
 });
-$("hardBtn").onclick = () => { if (!cur) return; const p = prog(cur); p.hard = !p.hard; save(); show(); };
-$("deckSel").onchange = () => { session = { ok: 0, bad: 0 }; seen = new Set(); wrongMap = {}; pick(); show(); };
+$("deckSel").onchange = () => {
+  SET.deck = deckName(); saveSettings();
+  $("resetDeck").disabled = !!VIRTUAL[deckName()];
+  newSession();
+};
+$("dirSel").onchange = () => { SET.dir = $("dirSel").value; saveSettings(); newSession(); };
+$("hardOnly").onchange = () => { SET.hardOnly = $("hardOnly").checked; saveSettings(); newSession(); };
+$("fuzzy").onchange = () => { SET.fuzzy = $("fuzzy").checked; saveSettings(); $("answer").focus(); };
 
+// ---------- paste import ----------
 $("importBtn").onclick = () => {
   const name = $("newDeckName").value.trim();
   const lines = $("importArea").value.split("\n").map(l => l.trim()).filter(Boolean);
-  if (!name || !lines.length) { $("importMsg").textContent = "Deckname + Zeilen nötig."; return; }
-  const custom = JSON.parse(localStorage.getItem("vt_custom") || "{}");
-  const d = withMeta(name, custom[name] || []);
-  d.words = d.words.concat(lines.map(l => {
-    const [de, fs, info] = l.split(";").map(s => s && s.trim());
+  if (!name || !lines.length) { $("importMsg").className = "feedback bad"; $("importMsg").textContent = "Deckname und Zeilen nötig."; return; }
+  const custom = store.get("vt_custom", {});
+  const d = withMeta(name, custom[name] || DECKS[name] || []);
+  const words = lines.map(l => {
+    const [de, fs, info] = l.split(l.includes("\t") ? "\t" : ";").map(s => s && s.trim());
     return { de: de || "", fs: fs || "", info: info || "" };
-  }).filter(w => w.de && w.fs));
-  d.added = d.added || new Date().toLocaleDateString("sv-SE");
+  }).filter(w => w.de && w.fs);
+  const have = new Set(d.words.map(keyOf));
+  const fresh = words.filter(w => have.has(keyOf(w)) ? false : (have.add(keyOf(w)), true));
+  d.words = d.words.concat(fresh);
+  d.added = d.added || today();
   custom[name] = d;
-  localStorage.setItem("vt_custom", JSON.stringify(custom));
+  store.set("vt_custom", custom);
   DECKS[name] = d;
-  refreshDecks(name); pick(); show();
-  $("importMsg").textContent = `${lines.length} Vokabeln in „${name}“ importiert.`;
+  SET.deck = name; saveSettings();
+  refreshDecks(name); newSession();
+  const skipped = lines.length - fresh.length;
+  $("importMsg").className = "feedback ok";
+  $("importMsg").textContent = `${fresh.length} Vokabeln in „${name}“ importiert.`
+    + (skipped ? ` ${skipped} Zeilen übersprungen (doppelt oder ohne „;“).` : "");
   $("importArea").value = "";
+};
+
+// ---------- backup, own decks, reset ----------
+function dataMsg(text, ok) { $("dataMsg").className = "feedback " + (ok ? "ok" : "bad"); $("dataMsg").textContent = text; }
+
+function renderCustomList() {
+  const names = Object.keys(store.get("vt_custom", {}));
+  $("customList").innerHTML = names.length
+    ? `<p class="hint" style="margin-top:12px">Eigene Decks (nur in diesem Browser):</p><ul>`
+      + names.map(n => `<li><span>${esc(n)} <span class="pill">${(DECKS[n] || { words: [] }).words.length}</span></span>`
+        + `<button class="btn danger" data-del="${esc(n)}">Löschen</button></li>`).join("") + `</ul>`
+    : "";
+}
+$("customList").addEventListener("click", e => {
+  const b = e.target.closest("[data-del]");
+  if (!b) return;
+  const n = b.dataset.del;
+  if (!confirm(`Deck „${n}“ löschen? Die Vokabeln sind dann weg.`)) return;
+  const custom = store.get("vt_custom", {});
+  delete custom[n];
+  store.set("vt_custom", custom);
+  loadDecks();
+  refreshDecks(deckName() === n ? "" : deckName());
+  newSession();
+  dataMsg(`„${n}“ gelöscht.`, true);
+});
+
+$("exportBtn").onclick = () => {
+  const data = { app: "vokabeltrainer", version: 1, exported: new Date().toISOString(),
+                 progress: PROG, custom: store.get("vt_custom", {}), settings: SET };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: "application/json" }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: `vokabeltrainer-${today()}.json` });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  dataMsg("Sicherung heruntergeladen.", true);
+};
+
+$("importFile").onchange = async () => {
+  const f = $("importFile").files[0];
+  $("importFile").value = "";
+  if (!f) return;
+  let data;
+  try { data = JSON.parse(await f.text()); } catch (e) { return dataMsg("Die Datei ist keine gültige Sicherung.", false); }
+  if (!data || data.app !== "vokabeltrainer" || typeof data.progress !== "object") return dataMsg("Die Datei ist keine Sicherung vom Vokabeltrainer.", false);
+  // merge: per word the entry with more answers wins, star marks are kept from both
+  let n = 0;
+  for (const [k, p] of Object.entries(data.progress)) {
+    const mine = PROG[k];
+    const tries = x => (x.ok || 0) + (x.bad || 0);
+    if (!mine || tries(p) > tries(mine)) { PROG[k] = Object.assign({}, p, { hard: !!(p.hard || (mine && mine.hard)) }); n++; }
+    else if (p.hard && !mine.hard) { mine.hard = true; n++; }
+  }
+  save();
+  const custom = Object.assign(store.get("vt_custom", {}), data.custom || {});
+  store.set("vt_custom", custom);
+  loadDecks();
+  refreshDecks(deckName());
+  newSession();
+  dataMsg(`Sicherung geladen: ${n} Einträge übernommen, ${Object.keys(data.custom || {}).length} eigene Decks.`, true);
+};
+
+$("resetDeck").onclick = () => {
+  const n = deckName();
+  if (VIRTUAL[n] || !confirm(`Fortschritt und Sterne für „${shortName(n)}“ löschen?`)) return;
+  for (const k of Object.keys(PROG)) if (k.startsWith(n + "|")) delete PROG[k];
+  save();
+  refreshDecks(n);
+  newSession();
+  dataMsg(`Fortschritt für „${shortName(n)}“ gelöscht.`, true);
 };
 
 // Theme switch (light / dark / like the device); vtSetTheme comes from the script in the head.
@@ -683,9 +999,16 @@ function syncThemeButtons() {
 document.querySelectorAll("[data-theme-set]").forEach(b => b.onclick = () => { vtSetTheme(b.dataset.themeSet); syncThemeButtons(); });
 syncThemeButtons();
 
-refreshDecks();
-pick();
-show();
+// ---------- start ----------
+$("dirSel").value = ["de2fs", "fs2de", "mix"].includes(SET.dir) ? SET.dir : "de2fs";
+$("fuzzy").checked = SET.fuzzy !== false;
+$("hardOnly").checked = !!SET.hardOnly;
+refreshDecks(SET.deck);
+newSession();
+
+// offline use (installed on the home screen); only works over http(s), not from a file
+if ("serviceWorker" in navigator && location.protocol.startsWith("http"))
+  navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>
 </body>
 </html>

@@ -15,11 +15,22 @@ ausfuehren (spiegelt den Ordner dorthin). Devin macht das automatisch mit, wenn 
 ## Features
 
 - **Richtung waehlbar:** Deutsch → Fremdsprache, Fremdsprache → Deutsch, oder gemischt
-- **Schwer-Markierung (★):** markierte Woerter kommen 3x haeufiger dran; optional "Nur schwere"-Modus
-- **Akzenttoleranz:** fuehlt fuer Spanisch etc. (abschaltbar)
+- **Runden statt Zufall:** jede Vokabel einmal in zufaelliger Reihenfolge; falsche kommen nach 3 anderen
+  wieder, bis sie sitzen. Danach Auswertung mit "Fehler ueben".
+- **Wiederholung nach Abstaenden (Lernkartei):** richtig beantwortete Woerter sind nach 1, 3, 7, 14, 30, 60 Tagen
+  wieder faellig, falsche sofort. Oben im Deck-Menue: "Faellig zur Wiederholung" und "Alle schweren ★"
+  ueber alle Decks.
+- **Schwer-Markierung (★):** markierte Woerter kommen pro Runde doppelt dran; optional "Nur schwere"-Modus
+- **Akzenttoleranz:** fuer Spanisch etc. (abschaltbar); "Fast richtig"-Hinweis bei einem Tippfehler
 - **Info-Feld:** Beispiel, Genus, Unregelmaessigkeiten pro Vokabel
-- **Mehrere Antworten:** mit `/` getrennt (`"rápido/rápida"`)
-- **Statistik:** richtig/falsch pro Session, Fortschritt bleibt lokal gespeichert
+- **Mehrere Antworten:** mit `/` getrennt (`"rápido/rápida"`); deutsche Synonyme mit Komma
+  (`"Missgunst, Abneigung"`) zaehlen auch einzeln
+- **Vorlesen:** Lautsprecher-Knopf spricht das englische/spanische Wort (bei Deutsch → Fremdsprache erst nach dem Pruefen)
+- **Einstellungen bleiben:** letztes Deck, Richtung, Schalter
+- **Sicherung:** Fortschritt und eigene Decks als Datei herunterladen und auf einem anderen Geraet laden;
+  eigene Decks loeschen; Fortschritt eines Decks zuruecksetzen
+- **Als App installierbar und offline nutzbar:** iPad/iPhone: Safari → Teilen → "Zum Home-Bildschirm"
+- **Tastatur:** Enter pruefen/weiter, Alt+R als richtig werten, Alt+S schwer, Alt+A vorlesen, Alt+N weiter, Alt+B beenden
 
 ## Ordnung
 
@@ -58,7 +69,7 @@ Deck '<name>' ein (mit fach, unit, added = heute, einsortiert wie im Abschnitt "
 dann commit + push auf main."
 
 **Paste-Import:** In der App unten aufklappen — Format pro Zeile:
-`deutsch;fremdsprache;info(optional)`. Deck-Name z. B. "Spanisch U3 Bloque A": Fach und Unit
+`deutsch;fremdsprache;info(optional)` (aus Excel/Numbers kopierte Spalten gehen auch). Deck-Name z. B. "Spanisch U3 Bloque A": Fach und Unit
 werden aus dem Namen gelesen, das Datum ist der Importtag.
 
 **Manuell:** Deck in `decks.js` mit `fach`, `unit`, `added` anlegen (siehe "Ordnung"), Eintraege als
@@ -67,4 +78,5 @@ werden aus dem Namen gelesen, das Datum ist der Importtag.
 ## Dateien
 
 - `index.html` — die App (oeffnen, fertig)
+- `sw.js`, `manifest.webmanifest`, `icon*.png`, `icon.svg`, `apple-touch-icon.png` — Offline-App und Icons
 - `decks.js` — alle Vokabel-Decks (wird von Devin gepflegt, synced via Git)
